@@ -4,8 +4,10 @@ RUN := docker compose run --rm --quiet-pull
 SHELLCHECK := $(RUN) shellcheck
 BATS := HOST_UID=$(shell id -u) HOST_GID=$(shell id -g) $(RUN) bats
 FEDORA := $(RUN) fedora
+PYTHON := $(RUN) python
 
-SCRIPTS := install.sh uninstall.sh $(wildcard bin/*) $(wildcard scripts/*.sh) tests/helpers.bash
+PYTHON_SCRIPTS := bin/predator-kb-usb
+SCRIPTS := install.sh uninstall.sh $(filter-out $(PYTHON_SCRIPTS),$(wildcard bin/*)) $(wildcard scripts/*.sh) tests/helpers.bash
 
 .PHONY: lint test build ready
 
@@ -15,6 +17,7 @@ lint:
 
 test:
 	$(BATS) tests
+	$(PYTHON) python3 -B tests/test_kb_usb.py
 
 build:
 	$(FEDORA) bash scripts/build-driver.sh

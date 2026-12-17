@@ -141,7 +141,7 @@ fi
 # ---------------------------------------------------------------------------
 echo "[5/9] Installing console utilities to /usr/local/bin..."
 for u in turbo profile fan temps battery kb usbcharge \
-         predator-profile-set predator-kb-restore; do
+         predator-profile-set predator-kb-restore predator-kb-usb; do
     install -m 0755 "$HERE/bin/$u" "/usr/local/bin/$u"
 done
 
@@ -171,6 +171,10 @@ chgrp linuwu_sense /var/lib/predator-sense/kb.state 2>/dev/null || true
 chmod 0664 /var/lib/predator-sense/kb.state
 install -m 0644 "$HERE/config/predator-kb-restore.service" \
     /etc/systemd/system/predator-kb-restore.service
+install -m 0644 "$HERE/config/70-predator-keyboard.rules" \
+    /etc/udev/rules.d/70-predator-keyboard.rules
+udevadm control --reload || true
+udevadm trigger --subsystem-match=hidraw --action=change || true
 systemctl daemon-reload
 systemctl enable predator-kb-restore.service
 

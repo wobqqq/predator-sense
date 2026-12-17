@@ -53,6 +53,10 @@ responsible for keeping it cool.
 which this fork adds a DMI quirk and model-specific fixes. Other Predator
 `predator_v4` models *may* work; please report success/failure via an issue.
 
+On the **Predator Helios 16 PH16-71**, `kb` also lights the per-key USB keyboard
+(needs `python3`), in three zones or with the keyboard's own effects. It has no
+shifting, zoom or meteor effect; those show its snake, lightning and rain.
+
 **Distros.** The driver is a kernel module and is distro-independent. The
 installer auto-detects the package manager for build dependencies:
 

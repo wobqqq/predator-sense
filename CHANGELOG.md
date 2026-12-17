@@ -2,6 +2,12 @@
 
 All notable changes are documented here. The project follows [semantic versioning](https://semver.org/); the version is `PACKAGE_VERSION` in `driver/dkms.conf`.
 
+## [Unreleased]
+
+### Added
+
+- `kb` lights the per-key USB keyboard of the Predator Helios 16 PH16-71, which the driver cannot reach, and the boot restore covers it.
+
 ## [1.0.0] - 2026-09-30
 
 First release. Tested on the **Acer Predator PT316-51s (Triton 300 SE)** with Fedora and kernel 7.2.

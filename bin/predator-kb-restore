@@ -3,16 +3,23 @@
 # The state file holds a single line: "PZ:<per_zone_value>" or "FZ:<four_zone_value>".
 STATE=${PREDATOR_SENSE_STATE:-/var/lib/predator-sense}/kb.state
 KB=${PREDATOR_SENSE_SYSFS:-/sys}/devices/platform/acer-wmi/four_zoned_kb
+USB_KB=${PREDATOR_SENSE_BIN:-/usr/local/bin}/predator-kb-usb
 
-# wait for the driver sysfs to appear (module load after boot)
+# wait for the driver sysfs (module load after boot) or the PH16-71's USB keyboard to appear
+usb=0
 for _ in $(seq 1 "${PREDATOR_SENSE_WAIT:-40}"); do
     [ -e "$KB/per_zone_mode" ] && break
+    if "$USB_KB" find >/dev/null 2>&1; then usb=1; break; fi
     sleep 0.5
 done
-[ -e "$KB/per_zone_mode" ] || exit 0
+[ "$usb" = 1 ] || [ -e "$KB/per_zone_mode" ] || exit 0
 [ -f "$STATE" ] || exit 0
 
 line=$(cat "$STATE" 2>/dev/null)
+if [ "$usb" = 1 ]; then
+    [ -z "$line" ] || "$USB_KB" "$line"
+    exit
+fi
 case "$line" in
     PZ:*) echo "${line#PZ:}" > "$KB/per_zone_mode" ;;
     FZ:*) echo "${line#FZ:}" > "$KB/four_zone_mode" ;;
