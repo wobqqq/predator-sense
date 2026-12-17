@@ -5,6 +5,7 @@
 #   fan max        both fans 100%
 #   fan N          both fans N%   (0..100)
 #   fan C G        CPU C%, GPU G% (0 = auto for that fan)
+#   fan curve      own temperature curve, the same in every profile (Ctrl+C = back to auto)
 SYSFS=${PREDATOR_SENSE_SYSFS:-/sys}
 FS=$SYSFS/devices/platform/acer-wmi/predator_sense/fan_speed
 
@@ -13,6 +14,13 @@ find_hw() {
         [ "$(cat "$d/name" 2>/dev/null)" = "acer" ] && { echo "$d"; return; }
     done
 }
+
+# Curve points (°C -> %) above the firmware zone; at or above the last point the fans run at 100%.
+CURVE_T=(55 65 75 85 90)
+CURVE_P=(30 45 65 85 100)
+AUTO_BELOW=45      # at or below this the firmware takes the fans back (silent at idle)
+STEP_DOWN=5        # slow down by at most this many % per tick, so the fans do not pump
+INTERVAL=${PREDATOR_SENSE_CURVE_INTERVAL:-2}
 
 valid() { [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ge 0 ] && [ "$1" -le 100 ]; }
 
@@ -39,19 +47,98 @@ status() {
     echo "CPU: ${t1}C / ${f1} RPM     GPU: ${t3}C / ${f2} RPM"
 }
 
+# Prints a temperature in °C, or fails when the sensor is missing or reads nonsense.
+read_temp() {
+    local v
+    v=$(cat "$1" 2>/dev/null) || return 1
+    [[ "$v" =~ ^[0-9]+$ ]] || return 1
+    v=$(( v / 1000 ))
+    if [ "$v" -lt 1 ] || [ "$v" -gt 120 ]; then
+        return 1
+    fi
+    echo "$v"
+}
+
+# $1=temperature °C, $2=current %  ->  wanted % (0 = firmware control)
+curve_target() {
+    local t=$1 cur=$2 i last=$(( ${#CURVE_T[@]} - 1 ))
+    if [ "$t" -ge "${CURVE_T[$last]}" ]; then echo 100; return; fi
+    if [ "$t" -le "$AUTO_BELOW" ]; then echo 0; return; fi
+    # Hysteresis: stay with the firmware until the first curve point is reached.
+    if [ "$cur" -eq 0 ] && [ "$t" -lt "${CURVE_T[0]}" ]; then echo 0; return; fi
+    if [ "$t" -le "${CURVE_T[0]}" ]; then echo "${CURVE_P[0]}"; return; fi
+    for (( i = 1; i <= last; i++ )); do
+        if [ "$t" -le "${CURVE_T[$i]}" ]; then
+            local t0=${CURVE_T[$((i-1))]} p0=${CURVE_P[$((i-1))]} t1=${CURVE_T[$i]} p1=${CURVE_P[$i]}
+            echo $(( p0 + (p1 - p0) * (t - t0) / (t1 - t0) ))
+            return
+        fi
+    done
+}
+
+# $1=current %, $2=target %  ->  next %: up at once, down gradually.
+next_speed() {
+    local cur=$1 tgt=$2
+    if [ "$tgt" -ge "$cur" ] && [ "$tgt" -gt 0 ]; then echo "$tgt"; return; fi
+    if [ "$tgt" -gt 0 ] && [ $(( cur - STEP_DOWN )) -lt "$tgt" ]; then echo "$tgt"; return; fi
+    if [ "$tgt" -eq 0 ] && [ "$cur" -le "${CURVE_P[0]}" ]; then echo 0; return; fi
+    echo $(( cur - STEP_DOWN ))
+}
+
+back_to_auto() {
+    echo "0,0" > "$FS" 2>/dev/null
+}
+
+curve() {
+    local hw ticks=${PREDATOR_SENSE_CURVE_TICKS:-0} n=0 cpu=0 gpu=0 t1 t3 c g
+    if [ ! -w "$FS" ]; then
+        echo "no write permission on $FS (are you in the linuwu_sense group? re-login needed?)" >&2
+        exit 1
+    fi
+    hw=$(find_hw)
+    # Whatever ends the loop (Ctrl+C, kill, an error), the firmware gets the fans back.
+    trap back_to_auto EXIT
+    trap 'exit 0' INT TERM
+    echo "fan curve: running (Ctrl+C to stop and return to auto)"
+    while true; do
+        if ! t1=$(read_temp "$hw/temp1_input") || ! t3=$(read_temp "$hw/temp3_input"); then
+            echo "cannot read the CPU/GPU temperature; fans back to auto" >&2
+            exit 1
+        fi
+        c=$(next_speed "$cpu" "$(curve_target "$t1" "$cpu")")
+        g=$(next_speed "$gpu" "$(curve_target "$t3" "$gpu")")
+        # Rewritten whenever it differs, so a profile switch that resets the fans is undone.
+        if [ "$(cat "$FS" 2>/dev/null)" != "$c,$g" ]; then
+            if ! echo "$c,$g" > "$FS"; then
+                echo "write error" >&2
+                exit 1
+            fi
+            echo "CPU ${t1}C -> ${c}%   GPU ${t3}C -> ${g}%   (0 = auto)"
+        fi
+        cpu=$c
+        gpu=$g
+        n=$(( n + 1 ))
+        if [ "$ticks" -gt 0 ] && [ "$n" -ge "$ticks" ]; then
+            break
+        fi
+        sleep "$INTERVAL"
+    done
+}
+
 case "${1:-status}" in
     status|"") status ;;
     auto)      set_fan 0 0;   echo "fan mode: auto" ;;
     max)       set_fan 100 100; echo "fan mode: max (100/100)" ;;
+    curve)     curve ;;
     -h|--help|help)
-        echo "usage: fan [status|auto|max|N|C G]  (N,C,G = 0..100 %)" ;;
+        echo "usage: fan [status|auto|max|curve|N|C G]  (N,C,G = 0..100 %)" ;;
     *)
         if valid "$1" && [ -z "${2:-}" ]; then
             set_fan "$1" "$1"; echo "both fans: $1%"
         elif valid "$1" && valid "${2:-}"; then
             set_fan "$1" "$2"; echo "CPU: $1%  GPU: $2%"
         else
-            echo "invalid values. usage: fan [status|auto|max|N|C G] (0..100)" >&2
+            echo "invalid values. usage: fan [status|auto|max|curve|N|C G] (0..100)" >&2
             exit 1
         fi ;;
 esac
