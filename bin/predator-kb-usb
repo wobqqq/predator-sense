@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""predator-kb-usb - light the per-key USB keyboard of the Predator Helios 16 PH16-71 (Chicony 04F2:0117).
+
+kb and predator-kb-restore call it when the driver has no four_zoned_kb.
+  predator-kb-usb find          print the keyboard's hidraw node, exit 1 without one
+  predator-kb-usb PZ:<value>    Z1,Z2,Z3,Z4,BRIGHTNESS as in per_zone_mode (Z4 repeats Z3, as kb writes it)
+  predator-kb-usb FZ:<value>    MODE,SPEED,BRIGHTNESS,DIRECTION,R,G,B as in four_zone_mode
+"""
+import fcntl
+import glob
+import os
+import re
+import sys
+import time
+
+HID_ID = "000004F2:00000117"
+LIGHTING_USAGE_PAGE = b"\x06\x02\xff"  # the keyboard has four hidraw nodes, one of them for the lights
+SLOWEST = 11  # the keyboard's speed byte runs from 0 (fastest) to 11
+CELLS = 128  # LED number = column * 6 + row, columns from left to right
+ZONE_LAST_COLUMN = (6, 12)  # thirds of the keyboard; the last zone includes the numpad
+REPORT_SPACING = 0.016  # faster than this and the controller drops the last report
+
+# four_zone_mode number: (effect of the keyboard, takes a colour, takes a direction). It has no shifting, zoom or
+# meteor, so those get the nearest effect that runs by itself.
+EFFECTS = {
+    0: (1, True, False),  # static
+    1: (2, True, False),  # breathing
+    2: (8, False, False),  # neon
+    3: (3, False, True),  # wave
+    4: (5, True, False),  # shifting: a snake
+    5: (18, True, False),  # zoom: lightning
+    6: (10, True, False),  # meteor: rain
+    7: (38, True, False),  # twinkling
+}
+
+
+def find_device(sysfs, dev="/dev"):
+    for node in sorted(glob.glob(os.path.join(sysfs, "class/hidraw/hidraw*"))):
+        try:
+            with open(os.path.join(node, "device/uevent"), encoding="utf-8") as f:
+                if HID_ID not in f.read().upper():
+                    continue
+            with open(os.path.join(node, "device/report_descriptor"), "rb") as f:
+                if f.read(3) == LIGHTING_USAGE_PAGE:
+                    return os.path.join(dev, os.path.basename(node))
+        except OSError:
+            continue
+    return None
+
+
+def packet(*data):
+    return bytes(data) + bytes([0xFF - (sum(data) & 0xFF)])
+
+
+def brightness_byte(percent):
+    return 0 if percent == 0 else max(1, round(percent / 2))
+
+
+def number(text, low, high):
+    if not re.fullmatch(r"[0-9]{1,3}", text) or not low <= int(text) <= high:
+        raise ValueError(f"{text!r} is not a number from {low} to {high}")
+    return int(text)
+
+
+def zone_reports(value):
+    """(feature reports before, output reports, feature reports after) for a per_zone_mode value."""
+    fields = value.split(",")
+    if len(fields) != 5 or not all(re.fullmatch(r"[0-9a-fA-F]{6}", z) for z in fields[:4]):
+        raise ValueError("expected RRGGBB,RRGGBB,RRGGBB,RRGGBB,BRIGHTNESS")
+    level = brightness_byte(number(fields[4], 0, 100))
+    picture = bytearray()
+    for cell in range(CELLS):
+        zone = sum(cell // 6 > last for last in ZONE_LAST_COLUMN)
+        picture += b"\x00" + bytes.fromhex(fields[zone])
+    return (
+        [packet(0x88, 0, 0, 0, 0, 0, 0), packet(0x12, 0, 0, 0x08, 0, 0, 0)],
+        [bytes(picture[i:i + 64]) for i in range(0, len(picture), 64)],
+        [packet(0x08, 0x02, 0x33, 0x05, level, 0x08, 0x01)],
+    )
+
+
+def effect_reports(value):
+    """The same three lists for a four_zone_mode value."""
+    fields = value.split(",")
+    if len(fields) != 7:
+        raise ValueError("expected MODE,SPEED,BRIGHTNESS,DIRECTION,R,G,B")
+    limits = ((0, 7), (0, 9), (0, 100), (1, 2), (0, 255), (0, 255), (0, 255))
+    mode, speed, percent, direction, *colour = (number(f, *limit) for f, limit in zip(fields, limits))
+    effect, takes_colour, takes_direction = EFFECTS[mode]
+    return (
+        [
+            packet(0xB1, 0, 0, 0, 0, 0, 0),
+            packet(0x14, 0, 0, *(colour if takes_colour else (0, 0, 0)), 0),
+            packet(0x08, 0x02, effect, SLOWEST - round(speed * SLOWEST / 9), brightness_byte(percent), 0x01,
+                   3 - direction if takes_direction else 1),  # its 1 is left to right, the driver's 2
+        ],
+        [],
+        [],
+    )
+
+
+def send(device, before, outputs, after):
+    fd = os.open(device, os.O_RDWR)
+    try:
+        for report in before:
+            feature(fd, report)
+        for report in outputs:
+            os.write(fd, b"\x00" + report)
+            time.sleep(REPORT_SPACING)
+        if outputs:
+            time.sleep(0.05)  # let the controller finish before the report that shows the picture
+        for report in after:
+            feature(fd, report)
+    finally:
+        os.close(fd)
+
+
+def feature(fd, report):
+    buf = bytearray(b"\x00" + report)
+    fcntl.ioctl(fd, 3 << 30 | len(buf) << 16 | ord("H") << 8 | 0x06, buf)  # HIDIOCSFEATURE
+
+
+def main(args):
+    if len(args) != 1 or args[0] in ("help", "-h", "--help"):
+        print(__doc__.strip())
+        return 0 if args else 1
+    device = find_device(os.environ.get("PREDATOR_SENSE_SYSFS", "/sys"))
+    if device is None:
+        print("no PH16-71 USB keyboard found", file=sys.stderr)
+        return 1
+    if args[0] == "find":
+        print(device)
+        return 0
+    kind, _, value = args[0].partition(":")
+    reports = {"PZ": zone_reports, "FZ": effect_reports}.get(kind)
+    if reports is None:
+        print(f"unknown: {args[0]}  (predator-kb-usb help)", file=sys.stderr)
+        return 1
+    try:
+        send(device, *reports(value))
+    except (ValueError, OSError) as e:
+        print(f"keyboard: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

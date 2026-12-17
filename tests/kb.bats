@@ -74,3 +74,36 @@ FZ=devices/platform/acer-wmi/four_zoned_kb/four_zone_mode
     run "$BIN/predator-kb-restore"
     [ "$status" -eq 0 ]
 }
+
+@test "kb lights the PH16-71 USB keyboard and remembers it" {
+    fake_usb_keyboard
+    run "$BIN/kb" zones 111111 222222 333333; [ "$status" -eq 0 ]
+    [ "$(tail -n 1 "$USB_LOG")" = "PZ:111111,222222,333333,333333,100" ]
+    run "$BIN/kb" bright 30; [ "$status" -eq 0 ]
+    [ "$(tail -n 1 "$USB_LOG")" = "PZ:111111,222222,333333,333333,30" ]
+    run "$BIN/kb" effect breathing 3 00ff00; [ "$status" -eq 0 ]
+    [ "$(tail -n 1 "$USB_LOG")" = "FZ:1,3,30,1,0,255,0" ]
+    run "$BIN/kb" status
+    [[ "$output" == *"zones: 00ff00 / 00ff00 / 00ff00    brightness: 30"* ]]
+    [[ "$output" == *"last set: FZ:1,3,30,1,0,255,0"* ]]
+}
+
+@test "kb reports a USB keyboard that refuses and keeps the saved state" {
+    fake_usb_keyboard
+    # shellcheck disable=SC2016 # expanded by the stub, not here
+    printf '#!/bin/bash\n[ "$1" = find ]\n' > "$PREDATOR_SENSE_BIN/predator-kb-usb"
+    run "$BIN/kb" color ff0000
+    [ "$status" -eq 1 ]
+    [ ! -s "$PREDATOR_SENSE_STATE/kb.state" ]
+}
+
+@test "the saved backlight is restored on the USB keyboard" {
+    fake_usb_keyboard
+    run "$BIN/predator-kb-restore"
+    [ "$status" -eq 0 ]
+    [ ! -e "$USB_LOG" ]
+    echo "FZ:1,5,80,1,255,0,0" > "$PREDATOR_SENSE_STATE/kb.state"
+    run "$BIN/predator-kb-restore"
+    [ "$status" -eq 0 ]
+    [ "$(cat "$USB_LOG")" = "FZ:1,5,80,1,255,0,0" ]
+}

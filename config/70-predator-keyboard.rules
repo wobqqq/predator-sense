@@ -1,0 +1,4 @@
+# PH16-71 USB keyboard: the logged-in user may set the lights (interface 3). The other
+# interfaces carry the key presses and stay root-only.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="04f2", ATTRS{idProduct}=="0117", ENV{PREDATOR_SENSE_KB}="1"
+ENV{PREDATOR_SENSE_KB}=="1", ATTRS{bInterfaceNumber}=="03", TAG+="uaccess"

@@ -14,7 +14,7 @@ Everything runs in Docker; the host needs only Docker with Compose and `make`; t
 
 ```bash
 make lint    # ShellCheck (style level) on every script and test, plus bash -n
-make test    # bats against a fake sysfs tree (tests/helpers.bash)
+make test    # bats against a fake sysfs tree (tests/helpers.bash), and the USB keyboard tests
 make build   # builds the driver against the newest Fedora kernel-devel, not the running kernel
 make ready   # all of the above
 ```
@@ -25,8 +25,8 @@ make ready   # all of the above
 
 | Path | Holds |
 |------|-------|
-| `bin/` | The console commands (`turbo`, `profile`, `fan`, `temps`, `battery`, `kb`, `usbcharge`), the boot restore (`predator-kb-restore`) and the root helper (`predator-profile-set`). |
-| `config/` | The modprobe option (Turbo toggle), the Fn+F4 hwdb fix and the backlight restore unit. |
+| `bin/` | The console commands (`turbo`, `profile`, `fan`, `temps`, `battery`, `kb`, `usbcharge`), the boot restore (`predator-kb-restore`), the PH16-71 USB keyboard (`predator-kb-usb`, Python) and the root helper (`predator-profile-set`). |
+| `config/` | The modprobe option (Turbo toggle), the Fn+F4 hwdb fix, the PH16-71 keyboard udev rule and the backlight restore unit. |
 | `driver/` | The patched Linuwu-Sense module (`src/linuwu_sense.c`), its Makefile and `dkms.conf`. |
 | `install.sh` / `uninstall.sh` | Set everything up and take it all back down. |
 | `scripts/build-driver.sh` | The CI and `make build` driver build. |

@@ -19,6 +19,9 @@ echo "== predator-sense uninstaller =="
 echo "[1/7] Removing keyboard-backlight persistence..."
 systemctl disable --now predator-kb-restore.service 2>/dev/null || true
 rm -f /etc/systemd/system/predator-kb-restore.service
+rm -f /etc/udev/rules.d/70-predator-keyboard.rules
+udevadm control --reload || true
+udevadm trigger --subsystem-match=hidraw --action=change || true
 systemctl daemon-reload
 rm -rf /var/lib/predator-sense
 
@@ -32,7 +35,7 @@ rm -f /etc/sudoers.d/predator-sense /etc/sudoers.d/predator-profile
 
 echo "[4/7] Removing console utilities..."
 for u in turbo profile fan temps battery kb usbcharge \
-         predator-profile-set predator-kb-restore; do
+         predator-profile-set predator-kb-restore predator-kb-usb; do
     rm -f "/usr/local/bin/$u"
 done
 

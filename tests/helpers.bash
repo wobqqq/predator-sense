@@ -43,6 +43,10 @@ esac
 STUB
     chmod +x "$PREDATOR_SENSE_BIN/predator-profile-set"
 
+    # No USB keyboard, unless a test calls fake_usb_keyboard.
+    printf '#!/bin/bash\nexit 1\n' > "$PREDATOR_SENSE_BIN/predator-kb-usb"
+    chmod +x "$PREDATOR_SENSE_BIN/predator-kb-usb"
+
     cat > "$BATS_TEST_TMPDIR/path/sudo" <<'STUB'
 #!/bin/bash
 echo "$*" >> "$SUDO_LOG"
@@ -50,6 +54,16 @@ exec "$@"
 STUB
     chmod +x "$BATS_TEST_TMPDIR/path/sudo"
     export PATH="$BATS_TEST_TMPDIR/path:$PATH"
+}
+
+# A PH16-71: no four_zoned_kb, and a USB keyboard that logs what it is told to show.
+fake_usb_keyboard() {
+    rm -r "$PREDATOR_SENSE_SYSFS/devices/platform/acer-wmi/four_zoned_kb"
+    export USB_LOG="$BATS_TEST_TMPDIR/usb.log"
+    cat > "$PREDATOR_SENSE_BIN/predator-kb-usb" <<'STUB'
+#!/bin/bash
+if [ "$1" = find ]; then echo /dev/hidraw3; else echo "$1" >> "$USB_LOG"; fi
+STUB
 }
 
 sysfs() {
