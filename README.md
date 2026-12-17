@@ -145,7 +145,16 @@ fan auto         firmware-controlled
 fan max          both fans 100%
 fan 60           both fans 60%
 fan 70 40        CPU 70%, GPU 40%   (0 = auto)
+fan curve        own temperature curve, the same in every profile
 ```
+
+`fan curve` runs in the foreground and keeps the fans on one curve no matter
+which profile (or GNOME power mode) is active. Up to 45 °C the firmware keeps
+the fans, so the machine stays silent at idle; from 55 °C the curve takes over
+(55 °C → 30 %, 65 °C → 45 %, 75 °C → 65 %, 85 °C → 85 %, 90 °C and above →
+100 %), each fan from its own temperature. Speeds go up at once and down by 5 %
+every 2 s. Ctrl+C, a kill or a sensor that stops answering hands the fans back
+to the firmware (`fan auto`).
 
 ### `temps`
 ```
