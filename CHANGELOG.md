@@ -2,6 +2,12 @@
 
 All notable changes are documented here. The project follows [semantic versioning](https://semver.org/); the version is `PACKAGE_VERSION` in `driver/dkms.conf`.
 
+## [Unreleased]
+
+### Changed
+
+- The fans no longer follow the power profile: `predator-fan-curve.service` keeps one temperature curve in Quiet, Balanced and Performance, so choosing Performance in GNOME (or Turbo) no longer sends the fans to full speed. `fan auto|max|N` pause the curve, `fan curve` resumes it.
+
 ## [1.0.0] - 2026-09-30
 
 First release. Tested on the **Acer Predator PT316-51s (Triton 300 SE)** with Fedora and kernel 7.2.

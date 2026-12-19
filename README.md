@@ -37,7 +37,8 @@ responsible for keeping it cool.
 - 🔥 **Turbo button = toggle** — one press turns turbo on, another off
   (like the original PredatorSense), instead of cycling every profile.
 - 🎚️ **Thermal profiles** — quiet / balanced / balanced-performance / performance.
-- 🌀 **Fan control** — auto, max, or manual % per fan (CPU/GPU).
+- 🌀 **Fan control** — one temperature curve in every power mode (GNOME's
+  Performance no longer makes the fans roar), or auto, max, manual % per fan.
 - 🌡️ **Live temps & RPM** monitor.
 - 🔋 **Battery health** — 80% charge limit and calibration.
 - 🌈 **RGB keyboard** — colours, per-zone, effects, brightness — **persistent
@@ -145,16 +146,22 @@ fan auto         firmware-controlled
 fan max          both fans 100%
 fan 60           both fans 60%
 fan 70 40        CPU 70%, GPU 40%   (0 = auto)
-fan curve        own temperature curve, the same in every profile
+fan curve        own temperature curve, the same in every profile (default)
+fan curve run    run the curve loop in this terminal (what the service runs)
 ```
 
-`fan curve` runs in the foreground and keeps the fans on one curve no matter
-which profile (or GNOME power mode) is active. Up to 45 °C the firmware keeps
-the fans, so the machine stays silent at idle; from 55 °C the curve takes over
-(55 °C → 30 %, 65 °C → 45 %, 75 °C → 65 %, 85 °C → 85 %, 90 °C and above →
-100 %), each fan from its own temperature. Speeds go up at once and down by 5 %
-every 2 s. Ctrl+C, a kill or a sensor that stops answering hands the fans back
-to the firmware (`fan auto`).
+The firmware changes its fan curve with the power profile, so GNOME's
+*Performance* mode (or Turbo) used to send the fans to full speed. The installer
+enables `predator-fan-curve.service`, which drives both fans from their own
+temperatures on one curve, whatever the profile: 45 °C and below → 25 %,
+55 °C → 30 %, 65 °C → 45 %, 75 °C → 65 %, 85 °C → 85 %, 90 °C and above → 100 %.
+Speeds go up at once and down by 5 % every 2 s; a profile switch that resets the
+fans is undone within 2 s.
+
+`fan auto`, `fan max` or `fan N` pause the curve and keep your setting (`fan auto`
+gives the fans back to the firmware and its per-profile curve); `fan curve` turns
+the curve back on. The choice survives a reboot. If a sensor stops answering, or
+the service stops, the fans go back to the firmware.
 
 ### `temps`
 ```
