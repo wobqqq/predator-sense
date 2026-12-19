@@ -1,0 +1,14 @@
+[Unit]
+Description=Fan curve independent of the power profile (predator-sense)
+After=systemd-modules-load.service linuwu_sense.service
+Wants=systemd-modules-load.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/fan curve run
+# A missing sensor or driver hands the fans to the firmware; try again once it is back.
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

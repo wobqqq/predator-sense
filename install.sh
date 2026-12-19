@@ -62,11 +62,11 @@ install_deps() {
         exit 1
     fi
 }
-echo "[1/9] Installing build dependencies..."
+echo "[1/10] Installing build dependencies..."
 install_deps
 
 # ---------------------------------------------------------------------------
-echo "[2/9] Turbo button -> toggle mode (modprobe option)..."
+echo "[2/10] Turbo button -> toggle mode (modprobe option)..."
 install -m 0644 "$HERE/config/linuwu_sense-options.conf" \
     /etc/modprobe.d/linuwu_sense-options.conf
 
@@ -74,7 +74,7 @@ install -m 0644 "$HERE/config/linuwu_sense-options.conf" \
 # The driver is registered with DKMS so that a kernel upgrade rebuilds it
 # automatically. Without this the module only matches the kernel it was built
 # against and silently stops loading after the next upgrade.
-echo "[3/9] Registering the driver with DKMS and building it..."
+echo "[3/10] Registering the driver with DKMS and building it..."
 if command -v dkms >/dev/null 2>&1; then
     # Deregister any previously registered version, so re-running this
     # installer (after editing the driver, or on a fresh clone) is idempotent.
@@ -128,7 +128,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-echo "[4/9] Autoload, unload service, group and sysfs permissions..."
+echo "[4/10] Autoload, unload service, group and sysfs permissions..."
 if [ "$DKMS_ACTIVE" = 1 ]; then
     rmmod acer_wmi 2>/dev/null || true
     echo "blacklist acer_wmi" > /etc/modprobe.d/blacklist-acer_wmi.conf
@@ -139,28 +139,28 @@ if [ "$DKMS_ACTIVE" = 1 ]; then
 fi
 
 # ---------------------------------------------------------------------------
-echo "[5/9] Installing console utilities to /usr/local/bin..."
+echo "[5/10] Installing console utilities to /usr/local/bin..."
 for u in turbo profile fan temps battery kb usbcharge \
          predator-profile-set predator-kb-restore; do
     install -m 0755 "$HERE/bin/$u" "/usr/local/bin/$u"
 done
 
 # ---------------------------------------------------------------------------
-echo "[6/9] Passwordless helper for platform-profile (sudoers)..."
+echo "[6/10] Passwordless helper for platform-profile (sudoers)..."
 printf '%s ALL=(root) NOPASSWD: /usr/local/bin/predator-profile-set\n' "$TARGET_USER" \
     > /etc/sudoers.d/predator-sense
 chmod 0440 /etc/sudoers.d/predator-sense
 visudo -cf /etc/sudoers.d/predator-sense >/dev/null
 
 # ---------------------------------------------------------------------------
-echo "[7/9] Fn+F4 fix (stop it from dimming the screen)..."
+echo "[7/10] Fn+F4 fix (stop it from dimming the screen)..."
 install -m 0644 "$HERE/config/90-predator-fnf4.hwdb" \
     /etc/udev/hwdb.d/90-predator-fnf4.hwdb
 systemd-hwdb update
 udevadm trigger --subsystem-match=input --action=change || true
 
 # ---------------------------------------------------------------------------
-echo "[8/9] Keyboard-backlight persistence..."
+echo "[8/10] Keyboard-backlight persistence..."
 install -d -m 0755 /var/lib/predator-sense
 # Seed a default "on" state so the backlight comes up at boot (white, full
 # brightness). The user can change it any time with `kb` and it will persist.
@@ -175,7 +175,22 @@ systemctl daemon-reload
 systemctl enable predator-kb-restore.service
 
 # ---------------------------------------------------------------------------
-echo "[9/9] Reloading module so the Turbo toggle option takes effect..."
+# The firmware's fan curve follows the platform profile (GNOME's Performance mode
+# makes the fans roar); this service keeps one curve in every profile.
+echo "[9/10] Fan curve independent of the power profile..."
+# Seed the mode only when empty, so a user's paused curve stays paused.
+if [ ! -s /var/lib/predator-sense/fan.mode ]; then
+    echo curve > /var/lib/predator-sense/fan.mode
+fi
+chgrp linuwu_sense /var/lib/predator-sense/fan.mode 2>/dev/null || true
+chmod 0664 /var/lib/predator-sense/fan.mode
+install -m 0644 "$HERE/config/predator-fan-curve.service" \
+    /etc/systemd/system/predator-fan-curve.service
+systemctl daemon-reload
+systemctl enable predator-fan-curve.service
+
+# ---------------------------------------------------------------------------
+echo "[10/10] Reloading module so the Turbo toggle option takes effect..."
 modprobe -r linuwu_sense 2>/dev/null || true
 modprobe linuwu_sense
 sleep 2
@@ -186,12 +201,16 @@ systemd-tmpfiles --create /etc/tmpfiles.d/linuwu_sense.conf 2>/dev/null || true
 # The reload also drops the keyboard backlight, and the restore service only
 # runs at boot — so re-apply the saved state right away.
 /usr/local/bin/predator-kb-restore || true
+# Restarted after the reload so the curve picks up the recreated fan_speed attribute.
+systemctl restart predator-fan-curve.service || true
 
 echo
 echo "==================================================="
 echo " Done!"
 echo " Commands: turbo, profile, fan, temps, battery, kb, usbcharge"
 echo " Try: 'kb help', 'fan', 'battery', 'temps'"
+echo " Fans follow one curve in every power mode; 'fan auto' gives them"
+echo " back to the firmware, 'fan curve' turns the curve on again."
 echo
 echo " NOTE: log out and back in once so '$TARGET_USER' picks up the"
 echo "       'linuwu_sense' group (needed for kb/fan/battery without sudo)."
